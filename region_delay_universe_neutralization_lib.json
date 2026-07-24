@@ -1,0 +1,157 @@
+{
+    "MASTER":
+    {
+        "regions": ["USA", "GLB", "EUR", "ASI", "CHN", "JPN", "AMR", "IND", "KOR", "HKG"],
+        "region_delays":
+        {
+            "USA": [0, 1],
+            "GLB": [1],
+            "EUR": [0, 1],
+            "ASI": [1],
+            "CHN": [0, 1],
+            "JPN": [0, 1],
+            "AMR": [0, 1],
+            "IND": [1],
+            "KOR": [1],
+            "HKG": [1]
+        },
+        "region_universes":
+        {
+            "USA": ["TOP3000", "TOP1000", "TOP500", "TOP200", "ILLIQUID_MINVOL1M", "TOPSP500"],
+            "GLB": ["TOP3000", "MINVOL1M", "TOPDIV3000"],
+            "EUR": ["TOP2500", "TOP1200", "TOP800", "TOP400", "ILLIQUID_MINVOL1M"],
+            "ASI": ["MINVOL1M", "ILLIQUID_MINVOL1M"],
+            "CHN": ["TOP2000U"],
+            "JPN": ["TOP1600", "TOP1200"],
+            "AMR": ["TOP600"],
+            "IND": ["TOP500"],
+            "KOR": ["TOP600"],
+            "HKG": ["TOP800", "TOP500"]
+        },
+        "region_neutralizations": {
+            "USA": [
+                "NONE",
+                "STATISTICAL",
+                "REVERSION_AND_MOMENTUM",
+                "CROWDING",
+                "FAST",
+                "SLOW",
+                "MARKET",
+                "SECTOR",
+                "INDUSTRY",
+                "SUBINDUSTRY",
+                "SLOW_AND_FAST"
+            ],
+            "GLB": [
+                "NONE",
+                "REVERSION_AND_MOMENTUM",
+                "STATISTICAL",
+                "CROWDING",
+                "FAST",
+                "SLOW",
+                "MARKET",
+                "SECTOR",
+                "INDUSTRY",
+                "SUBINDUSTRY",
+                "COUNTRY",
+                "SLOW_AND_FAST"
+            ],
+            "EUR": [
+                "NONE",
+                "REVERSION_AND_MOMENTUM",
+                "STATISTICAL",
+                "CROWDING",
+                "FAST",
+                "SLOW",
+                "MARKET",
+                "SECTOR",
+                "INDUSTRY",
+                "SUBINDUSTRY",
+                "COUNTRY",
+                "SLOW_AND_FAST"
+            ],
+            "ASI": [
+                "NONE",
+                "REVERSION_AND_MOMENTUM",
+                "STATISTICAL",
+                "CROWDING",
+                "FAST",
+                "SLOW",
+                "MARKET",
+                "SECTOR",
+                "INDUSTRY",
+                "SUBINDUSTRY",
+                "COUNTRY",
+                "SLOW_AND_FAST"
+            ],
+            "CHN": [
+                "NONE",
+                "REVERSION_AND_MOMENTUM",
+                "CROWDING",
+                "FAST",
+                "SLOW",
+                "MARKET",
+                "SECTOR",
+                "INDUSTRY",
+                "SUBINDUSTRY",
+                "SLOW_AND_FAST"
+            ],
+            "JPN":[
+                "NONE",
+                "REVERSION_AND_MOMENTUM",
+                "CROWDING",
+                "FAST",
+                "SLOW",
+                "MARKET",
+                "SECTOR",
+                "INDUSTRY",
+                "SUBINDUSTRY",
+                "SLOW_AND_FAST"
+            ],
+            "AMR":[
+                "NONE",
+                "MARKET",
+                "SECTOR",
+                "INDUSTRY",
+                "SUBINDUSTRY",
+                "COUNTRY"
+            ],
+            "IND":[
+                "NONE",
+                "REVERSION_AND_MOMENTUM",
+                "CROWDING",
+                "FAST",
+                "SLOW",
+                "MARKET",
+                "SECTOR",
+                "INDUSTRY",
+                "SUBINDUSTRY",
+                "SLOW_AND_FAST"
+            ],
+            "KOR": [
+                "NONE",
+                "REVERSION_AND_MOMENTUM",
+                "CROWDING",
+                "FAST",
+                "SLOW",
+                "MARKET",
+                "SECTOR",
+                "INDUSTRY",
+                "SUBINDUSTRY",
+                "SLOW_AND_FAST"
+            ],
+            "HKG":[
+                "NONE",
+                "REVERSION_AND_MOMENTUM",
+                "CROWDING",
+                "FAST",
+                "SLOW",
+                "MARKET",
+                "SECTOR",
+                "INDUSTRY",
+                "SUBINDUSTRY",
+                "SLOW_AND_FAST"
+            ]
+        }
+    }
+}

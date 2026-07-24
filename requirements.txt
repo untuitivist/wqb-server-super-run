@@ -1,0 +1,3 @@
+# Direct runtime dependencies. Install requirements.lock for reproducible builds.
+python-dotenv==1.2.1
+wqb==0.2.5

@@ -1,0 +1,29 @@
+services:
+  super-run:
+    build:
+      context: .
+    image: super-run:local
+    init: true
+    restart: unless-stopped
+    env_file:
+      - .env
+    command:
+      - --live
+      - --max-batches
+      - "0"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 64
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

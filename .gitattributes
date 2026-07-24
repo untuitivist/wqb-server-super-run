@@ -1,0 +1,12 @@
+* text=auto
+*.bat text eol=crlf
+*.json text eol=lf
+*.lock text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.service text eol=lf
+*.sh text eol=lf
+*.txt text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.whl binary

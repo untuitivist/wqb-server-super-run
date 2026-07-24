@@ -1,0 +1,38 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Verify repository and wheel hashes
+        run: python tools/verify_repo.py
+
+      - name: Install vendored dependencies without network
+        run: |
+          python -m venv .venv-ci
+          .venv-ci/bin/python -m pip install --disable-pip-version-check --no-index --find-links vendor/wheels --require-hashes --requirement vendor/requirements.lock
+
+      - name: Run tests and deterministic dry-run
+        run: |
+          .venv-ci/bin/python -m unittest discover -s tests -v
+          .venv-ci/bin/python super_run.py --dry-run --seed 20260724
+
+      - name: Build deployment image
+        run: docker build --tag super-run:ci .
