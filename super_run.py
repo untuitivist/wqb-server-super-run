@@ -327,21 +327,50 @@ def _response_counts(responses: Sequence[Any]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _load_credentials(env_file: Path) -> tuple[str, str]:
-    from dotenv import load_dotenv  # noqa: PLC0415
+def _load_credentials(
+    env_file: Path,
+    *,
+    credentials_stdin: bool = False,
+) -> tuple[str, str]:
+    if credentials_stdin:
+        raw = sys.stdin.readline(64 * 1024 + 1)
+        if not raw or len(raw.encode("utf-8")) > 64 * 1024:
+            raise RuntimeError("credential pipe payload is missing or too large")
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("credential pipe payload is invalid") from exc
+        if not isinstance(value, dict):
+            raise RuntimeError("credential pipe payload must be an object")
+        email = value.get("email", "")
+        password = value.get("password", "")
+        if not isinstance(email, str) or not isinstance(password, str):
+            raise RuntimeError("credential pipe fields must be text")
+        email = email.strip()
+        raw = ""
+        value = {}
+    else:
+        from dotenv import load_dotenv  # noqa: PLC0415
 
-    load_dotenv(env_file, override=False)
-    email = os.getenv("EMAIL", "").strip()
-    password = os.getenv("PASSWORD", "")
+        load_dotenv(env_file, override=False)
+        email = os.getenv("EMAIL", "").strip()
+        password = os.getenv("PASSWORD", "")
     if not email or not password:
         raise RuntimeError("EMAIL and PASSWORD must be supplied for live mode")
     return email, password
 
 
-def _authenticate(auth_timeout: float, env_file: Path) -> Any:
+def _authenticate(
+    auth_timeout: float,
+    env_file: Path,
+    *,
+    credentials_stdin: bool = False,
+) -> Any:
     from wqb import WQBSession  # noqa: PLC0415
 
-    session = WQBSession(_load_credentials(env_file))
+    session = WQBSession(
+        _load_credentials(env_file, credentials_stdin=credentials_stdin)
+    )
     try:
         response = session.auth_request(timeout=auth_timeout)
         if not response.ok:
@@ -394,8 +423,13 @@ def run_live(
     auth_timeout: float,
     env_file: Path,
     seed: int | None,
+    credentials_stdin: bool = False,
 ) -> int:
-    session = _authenticate(auth_timeout, env_file)
+    session = _authenticate(
+        auth_timeout,
+        env_file,
+        credentials_stdin=credentials_stdin,
+    )
     batch_number = 0
     try:
         while max_batches == 0 or batch_number < max_batches:
@@ -498,6 +532,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path(os.getenv("SUPER_RUN_ENV_FILE", APP_DIR / ".env")),
         help="dotenv file used only by live mode",
     )
+    parser.add_argument(
+        "--credentials-stdin",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--output", type=Path, default=None, help="write one dry-run batch as UTF-8 JSON")
     return parser
@@ -537,7 +576,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 auth_timeout=args.auth_timeout,
                 env_file=args.env_file,
                 seed=args.seed,
+                credentials_stdin=args.credentials_stdin,
             )
+        if args.credentials_stdin:
+            raise ValueError("--credentials-stdin is only available in live mode")
         return run_dry(
             catalog,
             config,

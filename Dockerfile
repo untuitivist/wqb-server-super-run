@@ -16,7 +16,7 @@ RUN python -m venv /opt/venv && \
         --require-hashes \
         --requirement=/app/vendor/requirements.lock
 
-COPY super_run.py super_setting.py region_delay_universe_neutralization_lib.json /app/
+COPY credential_store.py super_run.py super_runctl.py super_setting.py region_delay_universe_neutralization_lib.json /app/
 COPY tests /app/tests
 
 RUN /opt/venv/bin/python -m unittest discover -s /app/tests -v && \

@@ -4,6 +4,8 @@
 __pycache__
 *.py[cod]
 .env
+.credentials.enc
+.super-run
 artifacts
 deploy
 tools

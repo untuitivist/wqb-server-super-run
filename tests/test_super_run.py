@@ -52,6 +52,17 @@ class BatchBuildTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unique condition-score pairs"):
             super_run.build_batch(self.catalog, config)
 
+    def test_credentials_can_be_read_from_anonymous_pipe(self) -> None:
+        payload = json.dumps(
+            {"email": "runner@example.com", "password": "pipe-secret"}
+        )
+        with mock.patch.object(sys, "stdin", io.StringIO(payload + "\n")):
+            credentials = super_run._load_credentials(
+                PROJECT_DIR / ".env",
+                credentials_stdin=True,
+            )
+        self.assertEqual(("runner@example.com", "pipe-secret"), credentials)
+
     def test_live_orchestration_with_fake_session(self) -> None:
         class FakeResponse:
             ok = True

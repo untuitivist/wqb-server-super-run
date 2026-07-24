@@ -14,6 +14,7 @@ MANIFEST = WHEEL_DIR / "SHA256SUMS"
 IGNORED_PARTS = {
     ".git",
     ".pytest_cache",
+    ".super-run",
     ".venv",
     "__pycache__",
     "artifacts",
@@ -43,12 +44,16 @@ REQUIRED_FILES = {
     "Dockerfile",
     "README.md",
     "compose.yaml",
+    "credential_store.py",
     "deploy/install.sh",
     "deploy/run-live.sh",
+    "deploy/super-runctl.sh",
     "deploy/super-run.service",
     "region_delay_universe_neutralization_lib.json",
     "super_run.py",
+    "super_runctl.py",
     "super_setting.py",
+    "tools/verify_pypi_hashes.py",
     "vendor/requirements.lock",
     "vendor/wheels/SHA256SUMS",
 }
@@ -77,7 +82,11 @@ def _is_ignored(path: Path) -> bool:
         for part in path.parts
     ):
         return True
-    return path.name == ".coverage" or path.suffix.lower() in {".log", ".pyc", ".pyo"}
+    return path.name in {".coverage", ".credentials.enc"} or path.suffix.lower() in {
+        ".log",
+        ".pyc",
+        ".pyo",
+    }
 
 
 def main() -> int:
