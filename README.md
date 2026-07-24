@@ -30,7 +30,7 @@ PYTHON_BIN=/path/to/python3.12 VENV_DIR=/opt/super-run/.venv sh deploy/install.s
 
 ## 加密凭据与后台控制
 
-推荐使用 `super_runctl.py`，不要把 BRAIN 密码写入仓库或 `.env`。首次部署先交互式创建加密凭据：
+推荐使用 `super_runctl.py`，不要把 BRAIN 密码写入仓库或长期保留在 `.env`。首次部署可以交互式创建加密凭据：
 
 ```sh
 sh deploy/super-runctl.sh --encrypt
@@ -38,17 +38,32 @@ sh deploy/super-runctl.sh --encrypt
 
 程序依次询问 BRAIN 邮箱、BRAIN 密码、主口令及主口令确认，默认写入 `.credentials.enc`。该文件使用 Argon2id 派生密钥和 Fernet 认证加密，在 Linux/macOS 上权限设为 `600`，并被 Git 和 Docker 忽略。Windows 使用当前目录继承的 ACL。主口令至少 12 个字符，丢失后无法恢复。
 
+已有 `.env` 时，可在 Linux/WSL 中生成不回显的随机主密钥并一次性导入。主密钥必须放在仓库外；控制器拒绝读取对组或其他用户开放的 POSIX 文件：
+
+```sh
+sh deploy/super-runctl.sh --generate-key \
+  --master-key-file "$HOME/.config/super-run/master.key"
+sh deploy/super-runctl.sh --encrypt \
+  --import-env ../.env \
+  --master-key-file "$HOME/.config/super-run/master.key"
+```
+
+`--generate-key` 在目标已存在时会拒绝覆盖。导入只读取 UTF-8 文件中的 `EMAIL` 和 `PASSWORD`，不会把值写到标准输出或载入当前进程环境。确认加密文件和真实登录均正常后，再处理原明文 `.env`。
+
 验证解密；默认只显示掩码：
 
 ```sh
-sh deploy/super-runctl.sh --decrypt
-sh deploy/super-runctl.sh --decrypt --show-password
+sh deploy/super-runctl.sh --decrypt \
+  --master-key-file "$HOME/.config/super-run/master.key"
+sh deploy/super-runctl.sh --decrypt --show-password \
+  --master-key-file "$HOME/.config/super-run/master.key"
 ```
 
 后台启动、查看状态和结束：
 
 ```sh
-sh deploy/super-runctl.sh --run
+sh deploy/super-runctl.sh --run \
+  --master-key-file "$HOME/.config/super-run/master.key"
 sh deploy/super-runctl.sh --status
 tail -n 100 .super-run/super-run.log
 sh deploy/super-runctl.sh --end
@@ -74,7 +89,7 @@ Windows 使用同一控制器：
 .venv\Scripts\python.exe super_runctl.py --end
 ```
 
-非交互式启动可以由服务器的 secret manager 临时注入 `SUPER_RUN_MASTER_KEY`。不要把主口令写进仓库、脚本、Compose 文件或 shell 命令历史。加密保护的是静态文件；程序运行期间，同一系统账户下具备调试权限的进程仍可能读取进程内存。
+非交互式启动可以使用 `--master-key-file`（或 `SUPER_RUN_MASTER_KEY_FILE`）指向仓库外的 `600` 文件，也可以由服务器的 secret manager 临时注入 `SUPER_RUN_MASTER_KEY`；两种来源同时存在时控制器会拒绝继续，避免选错密钥。不要把主口令写进仓库、脚本、Compose 文件或 shell 命令历史。加密保护的是静态文件；程序运行期间，同一系统账户下具备调试权限的进程仍可能读取进程内存。
 
 若仓库目录对运行用户只读，可通过 `--credential-file`、`--runtime-dir` 指向可写的受保护目录，或分别设置 `SUPER_RUN_CREDENTIAL_FILE`、`SUPER_RUN_RUNTIME_DIR`。凭据文件和运行目录必须由同一个非 root 服务账户持有。
 

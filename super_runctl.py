@@ -14,12 +14,15 @@ from pathlib import Path
 import queue
 import secrets
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from typing import Any, Mapping, Sequence
+
+from dotenv import dotenv_values
 
 from credential_store import (
     CredentialStoreError,
@@ -34,6 +37,7 @@ APP_DIR = Path(__file__).resolve().parent
 DEFAULT_CREDENTIAL_FILE = APP_DIR / ".credentials.enc"
 DEFAULT_RUNTIME_DIR = APP_DIR / ".super-run"
 MASTER_KEY_ENV = "SUPER_RUN_MASTER_KEY"
+MASTER_KEY_FILE_ENV = "SUPER_RUN_MASTER_KEY_FILE"
 STATE_VERSION = 1
 DEFAULT_LOG_MAX_BYTES = 10 * 1024 * 1024
 DEFAULT_LOG_BACKUPS = 3
@@ -41,6 +45,7 @@ STARTUP_TIMEOUT_SECONDS = 15.0
 STOP_GRACE_SECONDS = 30.0
 TERMINATE_GRACE_SECONDS = 10.0
 MAX_CREDENTIAL_PIPE_BYTES = 64 * 1024
+MAX_MASTER_KEY_FILE_BYTES = 4 * 1024
 
 
 class ControlError(RuntimeError):
@@ -628,8 +633,99 @@ def background_status(runtime_dir: Path) -> dict[str, Any]:
     return state
 
 
-def _master_passphrase(*, confirm: bool) -> str:
+def _read_master_key_file(path: Path) -> str:
+    path = path.expanduser().absolute()
+    descriptor = -1
+    try:
+        flags = os.O_RDONLY
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        descriptor = os.open(path, flags)
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ControlError(f"master key path is not a regular file: {path}")
+        if metadata.st_size > MAX_MASTER_KEY_FILE_BYTES:
+            raise ControlError(
+                f"master key file exceeds {MAX_MASTER_KEY_FILE_BYTES} bytes: {path}"
+            )
+        if os.name != "nt":
+            if metadata.st_mode & 0o177:
+                raise ControlError(
+                    f"master key file permissions must be 600 or stricter: {path}"
+                )
+            if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
+                raise ControlError(
+                    f"master key file must be owned by the current user: {path}"
+                )
+        with os.fdopen(descriptor, "r", encoding="utf-8", newline="") as handle:
+            descriptor = -1
+            passphrase = handle.read().rstrip("\r\n")
+    except (OSError, UnicodeError) as exc:
+        raise ControlError(f"cannot read UTF-8 master key file: {path}") from exc
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    if not passphrase:
+        raise ControlError("master key file must not be empty")
+    if "\n" in passphrase or "\r" in passphrase:
+        raise ControlError("master key file must contain exactly one line")
+    return passphrase
+
+
+def _generate_master_key_file(path: Path) -> Path:
+    path = path.expanduser().resolve()
+    if path.exists():
+        raise ControlError(f"master key file already exists: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY
+    try:
+        descriptor = os.open(path, flags, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write((secrets.token_urlsafe(48) + "\n").encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        if os.name != "nt":
+            path.chmod(0o600)
+    except FileExistsError as exc:
+        raise ControlError(f"master key file already exists: {path}") from exc
+    except OSError as exc:
+        raise ControlError(f"cannot create master key file: {path}") from exc
+    return path
+
+
+def _credentials_from_env_file(path: Path) -> Credentials:
+    path = path.expanduser().resolve()
+    if not path.is_file():
+        raise ControlError(f"dotenv file does not exist: {path}")
+    try:
+        values = dotenv_values(
+            dotenv_path=path,
+            encoding="utf-8",
+            interpolate=False,
+        )
+    except (OSError, UnicodeError) as exc:
+        raise ControlError(f"cannot read UTF-8 dotenv file: {path}") from exc
+    email = values.get("EMAIL")
+    password = values.get("PASSWORD")
+    if not isinstance(email, str) or not isinstance(password, str):
+        raise ControlError("dotenv file must define text EMAIL and PASSWORD values")
+    credentials = Credentials(email=email, password=password)
+    credentials.validate()
+    return credentials
+
+
+def _master_passphrase(*, confirm: bool, key_file: Path | None = None) -> str:
     from_environment = os.environ.pop(MASTER_KEY_ENV, None)
+    if key_file is not None and from_environment is not None:
+        raise ControlError(
+            f"use either --master-key-file/{MASTER_KEY_FILE_ENV} or {MASTER_KEY_ENV}, not both"
+        )
+    if key_file is not None:
+        return _read_master_key_file(key_file)
     if from_environment is not None:
         if not from_environment:
             raise ControlError(f"{MASTER_KEY_ENV} must not be empty")
@@ -685,6 +781,11 @@ def build_parser() -> argparse.ArgumentParser:
     action.add_argument("--status", action="store_true", help="show background process state")
     action.add_argument("--encrypt", action="store_true", help="interactively create an encrypted credential file")
     action.add_argument("--decrypt", action="store_true", help="verify and inspect an encrypted credential file")
+    action.add_argument(
+        "--generate-key",
+        action="store_true",
+        help="create a random owner-only master key file without printing it",
+    )
     parser.add_argument(
         "--credential-file",
         type=Path,
@@ -696,6 +797,18 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path(os.getenv("SUPER_RUN_RUNTIME_DIR", DEFAULT_RUNTIME_DIR)),
         help=f"state and log directory (default: {DEFAULT_RUNTIME_DIR})",
+    )
+    configured_key_file = os.getenv(MASTER_KEY_FILE_ENV)
+    parser.add_argument(
+        "--master-key-file",
+        type=Path,
+        default=Path(configured_key_file) if configured_key_file else None,
+        help=f"UTF-8 master key file (or {MASTER_KEY_FILE_ENV}); POSIX mode must be 600 or stricter",
+    )
+    parser.add_argument(
+        "--import-env",
+        type=Path,
+        help="read EMAIL and PASSWORD from a UTF-8 dotenv file during --encrypt",
     )
     parser.add_argument("--force", action="store_true", help="allow --encrypt to replace an existing credential file")
     parser.add_argument(
@@ -733,24 +846,44 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ControlError("--force is only valid with --encrypt")
         if args.show_password and not args.decrypt:
             raise ControlError("--show-password is only valid with --decrypt")
+        if args.import_env is not None and not args.encrypt:
+            raise ControlError("--import-env is only valid with --encrypt")
+
+        if args.generate_key:
+            if args.master_key_file is None:
+                raise ControlError("--generate-key requires --master-key-file")
+            key_path = _generate_master_key_file(args.master_key_file)
+            _emit("master_key_generated", path=str(key_path))
+            return 0
 
         if args.encrypt:
-            email = input("BRAIN email: ").strip()
-            password = getpass.getpass("BRAIN password: ")
-            passphrase = _master_passphrase(confirm=True)
+            if args.import_env is not None:
+                credentials = _credentials_from_env_file(args.import_env)
+            else:
+                credentials = Credentials(
+                    email=input("BRAIN email: ").strip(),
+                    password=getpass.getpass("BRAIN password: "),
+                )
+            passphrase = _master_passphrase(
+                confirm=True,
+                key_file=args.master_key_file,
+            )
             write_credential_file(
                 args.credential_file,
-                Credentials(email=email, password=password),
+                credentials,
                 passphrase,
                 overwrite=args.force,
             )
             passphrase = ""
-            password = ""
+            credentials = Credentials(email="", password="")
             _emit("credentials_encrypted", path=str(args.credential_file.resolve()))
             return 0
 
         if args.decrypt:
-            passphrase = _master_passphrase(confirm=False)
+            passphrase = _master_passphrase(
+                confirm=False,
+                key_file=args.master_key_file,
+            )
             credentials = read_credential_file(args.credential_file, passphrase)
             passphrase = ""
             _emit(
@@ -767,7 +900,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.run:
             _validate_run_arguments(args)
-            passphrase = _master_passphrase(confirm=False)
+            passphrase = _master_passphrase(
+                confirm=False,
+                key_file=args.master_key_file,
+            )
             credentials = read_credential_file(args.credential_file, passphrase)
             passphrase = ""
             state = start_background(

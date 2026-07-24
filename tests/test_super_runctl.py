@@ -49,6 +49,83 @@ print(json.dumps({"event": "fake_runner_stopped"}), flush=True)
 
 
 class BackgroundControlTests(unittest.TestCase):
+    def test_generate_key_import_env_and_decrypt_with_key_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            temporary_path = Path(temporary_directory)
+            key_path = temporary_path / "secrets" / "master.key"
+            env_path = temporary_path / "source.env"
+            credential_path = temporary_path / "credentials.enc"
+            email = "imported@example.com"
+            password = "imported-brain-password"
+            env_path.write_text(
+                f"EMAIL={email}\nPASSWORD={password}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                result = super_runctl.main(
+                    ["--generate-key", "--master-key-file", str(key_path)]
+                )
+            self.assertEqual(0, result)
+            self.assertTrue(key_path.is_file())
+            self.assertNotIn(
+                key_path.read_text(encoding="utf-8").strip(),
+                output.getvalue(),
+            )
+            if os.name != "nt":
+                self.assertEqual(0o600, key_path.stat().st_mode & 0o777)
+
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                result = super_runctl.main(
+                    [
+                        "--encrypt",
+                        "--import-env",
+                        str(env_path),
+                        "--master-key-file",
+                        str(key_path),
+                        "--credential-file",
+                        str(credential_path),
+                    ]
+                )
+            self.assertEqual(0, result)
+            encrypted = credential_path.read_text(encoding="utf-8")
+            self.assertNotIn(email, encrypted)
+            self.assertNotIn(password, encrypted)
+
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                result = super_runctl.main(
+                    [
+                        "--decrypt",
+                        "--master-key-file",
+                        str(key_path),
+                        "--credential-file",
+                        str(credential_path),
+                    ]
+                )
+            self.assertEqual(0, result)
+            self.assertIn(email, output.getvalue())
+            self.assertNotIn(password, output.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "POSIX permission checks do not apply")
+    def test_master_key_file_rejects_group_or_other_access(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            key_path = Path(temporary_directory) / "master.key"
+            key_path.write_text(
+                "long-test-master-passphrase\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            key_path.chmod(0o640)
+            with self.assertRaisesRegex(
+                super_runctl.ControlError,
+                "permissions must be 600 or stricter",
+            ):
+                super_runctl._read_master_key_file(key_path)
+
     def test_encrypt_and_decrypt_cli_masks_password_by_default(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             credential_path = Path(temporary_directory) / "credentials.enc"
